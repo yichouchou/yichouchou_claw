@@ -29,6 +29,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -1200,6 +1201,16 @@ func executeWithPipes(ctx context.Context, stages []CommandStage) (*CommandOutpu
 	finalStdout := &bytes.Buffer{}
 	finalStderr := &bytes.Buffer{}
 
+	// 非末段 stage 的 stderr 也要留下。
+	//
+	// 旧实现把它们的 cmd.Stderr 指向一个匿名 &bytes.Buffer{}：既没有变量引用、
+	// 也从不被读取，上游阶段的报错被静默丢弃，排障时只能看到最后一段的错误
+	//（典型场景：上游 grep/curl 报错，但下游 tail 正常退出，错误就消失了）。
+	stageStderr := make([]*bytes.Buffer, numStages)
+	// 上游 stage 的 Wait 跑在 goroutine 里；读它们的 buffer 之前必须确认
+	// 这些 goroutine 都结束了，否则与 os/exec 的拷贝 goroutine 构成数据竞争。
+	var stageWG sync.WaitGroup
+
 	// 启动所有命令
 	for i, stage := range stages {
 		cmd := exec.CommandContext(execCtx, stage.Argv[0], stage.Argv[1:]...)
@@ -1218,7 +1229,8 @@ func executeWithPipes(ctx context.Context, stages []CommandStage) (*CommandOutpu
 			cmd.Stderr = finalStderr
 		} else {
 			cmd.Stdout = pipeWriters[i]
-			cmd.Stderr = &bytes.Buffer{}
+			stageStderr[i] = &bytes.Buffer{}
+			cmd.Stderr = stageStderr[i]
 		}
 
 		if err := cmd.Start(); err != nil {
@@ -1235,7 +1247,9 @@ func executeWithPipes(ctx context.Context, stages []CommandStage) (*CommandOutpu
 
 		// 关闭写端（在 goroutine 中延迟关闭，确保数据被读取后再关闭）
 		if i < numStages-1 {
+			stageWG.Add(1)
 			go func(w *io.PipeWriter, c *exec.Cmd) {
+				defer stageWG.Done()
 				c.Wait()
 				w.Close()
 			}(pipeWriters[i], cmd)
@@ -1245,6 +1259,26 @@ func executeWithPipes(ctx context.Context, stages []CommandStage) (*CommandOutpu
 	// 等待最后一个命令完成
 	err := processes[numStages-1].Wait()
 	cleanupProcessGroup(processes)
+	// 先把还活着的上游 stage 杀掉（cleanupProcessGroup），再等它们的 Wait 收尾：
+	// 这样既不会因为上游卡在 stdin 上而无限等，也保证读 buffer 时没有并发写。
+	stageWG.Wait()
+
+	// 把上游 stage 的 stderr 按 [stage N] 前缀拼到最终 stderr 里。
+	// 限长，避免某个 stage 喷大量警告把 LLM 的上下文撑爆。
+	const maxStageStderr = 4096
+	for i := 0; i < numStages-1; i++ {
+		if stageStderr[i] == nil {
+			continue
+		}
+		s := stageStderr[i].String()
+		if s == "" {
+			continue
+		}
+		if len(s) > maxStageStderr {
+			s = s[:maxStageStderr] + "... (truncated)"
+		}
+		finalStderr.WriteString(fmt.Sprintf("[stage %d] %s\n", i+1, s))
+	}
 
 	exitCode := 0
 	if err != nil {
