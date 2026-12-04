@@ -99,6 +99,82 @@ func TestRecentMemoryContext_WithEntries(t *testing.T) {
 	}
 }
 
+// TestRecentMemoryContext_OverflowKeepsEarlierEntries 验证超限时保留已写入的条目。
+//
+// 回归（issue #17）：旧实现是"先写后判断、超限就 sb.Reset()"，恰好在上下文
+// 最吃紧、最需要记忆的时候把已经攒好的条目全部清空，只留一句"已省略"——
+// 注入块里一条记忆内容都不剩。现在必须保留放得下的部分。
+func TestRecentMemoryContext_OverflowKeepsEarlierEntries(t *testing.T) {
+	now := time.Now()
+	// 三条摘要都足够长，逼出溢出分支。
+	long := strings.Repeat("记忆内容", 20)
+	entries := []struct {
+		SubDir, File, SessionID, Agent, Kind, Summary, Time string
+		Line                                                int
+	}{
+		{"sessions", "sessions/a.md", "s1", "ChatAgent", "user_request",
+			"第一条 " + long, now.Add(-1 * time.Hour).Format(time.RFC3339), 1},
+		{"sessions", "sessions/a.md", "s1", "ChatAgent", "user_request",
+			"第二条 " + long, now.Add(-2 * time.Hour).Format(time.RFC3339), 2},
+		{"sessions", "sessions/a.md", "s1", "ChatAgent", "user_request",
+			"第三条 " + long, now.Add(-3 * time.Hour).Format(time.RFC3339), 3},
+	}
+	setupRecentMemIndex(t, entries)
+
+	out := RecentMemoryContext(RecentMemoryConfig{
+		Enabled:     true,
+		Limit:       5,
+		MaxTokens:   600,
+		KindsFilter: []string{"user_request"},
+		MaxAgeDays:  30,
+	})
+
+	if !strings.Contains(out, "## Recent Memory") {
+		t.Fatalf("输出缺少 header: %q", out)
+	}
+	// 核心断言：溢出时已写入的条目必须留下，不能整块清空。
+	if !strings.Contains(out, "第一条") {
+		t.Errorf("溢出时必须保留已写入的第一条记忆（旧实现会把它一起清空）: %q", out)
+	}
+	if !strings.Contains(out, "更早的") {
+		t.Errorf("应提示还有更早的条目需要 memory_search: %q", out)
+	}
+}
+
+// TestRecentMemoryContext_NoOverflowKeepsAll 确认未超限时行为不变（三条全在）。
+func TestRecentMemoryContext_NoOverflowKeepsAll(t *testing.T) {
+	now := time.Now()
+	entries := []struct {
+		SubDir, File, SessionID, Agent, Kind, Summary, Time string
+		Line                                                int
+	}{
+		{"sessions", "sessions/a.md", "s1", "ChatAgent", "user_request",
+			"第一条 AAA", now.Add(-1 * time.Hour).Format(time.RFC3339), 1},
+		{"sessions", "sessions/a.md", "s1", "ChatAgent", "user_request",
+			"第二条 BBB", now.Add(-2 * time.Hour).Format(time.RFC3339), 2},
+		{"sessions", "sessions/a.md", "s1", "ChatAgent", "user_request",
+			"第三条 CCC", now.Add(-3 * time.Hour).Format(time.RFC3339), 3},
+	}
+	setupRecentMemIndex(t, entries)
+
+	out := RecentMemoryContext(RecentMemoryConfig{
+		Enabled:     true,
+		Limit:       5,
+		MaxTokens:   8000,
+		KindsFilter: []string{"user_request"},
+		MaxAgeDays:  30,
+	})
+
+	for _, want := range []string{"第一条 AAA", "第二条 BBB", "第三条 CCC"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("未超限时必须保留 %q: %q", want, out)
+		}
+	}
+	if strings.Contains(out, "更早的") {
+		t.Errorf("未超限时不应出现省略提示: %q", out)
+	}
+}
+
 // TestRecentMemoryContext_RespectsMaxAgeDays 验证超过 MaxAgeDays 的记忆不注入。
 func TestRecentMemoryContext_RespectsMaxAgeDays(t *testing.T) {
 	now := time.Now()

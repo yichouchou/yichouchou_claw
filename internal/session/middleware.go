@@ -2,6 +2,9 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"log"
 	"strings"
 
@@ -148,9 +151,77 @@ func assistantSignature(msg *schema.Message) string {
 	sig := prefix + "|" + strings.Join(ids, ",")
 	if sig == "|" {
 		// Content 为空 + 无 tool_calls(罕见;可能是纯多模态输出)
-		sig = "multi:" + strconvI(len(msg.AssistantGenMultiContent))
+		//
+		// 只用分片数量做指纹是不够的：两条内容完全不同、但分片数相同的纯多模态
+		// 回复指纹一致，isDuplicate 会把第二条误判为重复，AfterAgent 直接跳过
+		// Append，那条回复就从会话历史里永久丢失。
+		// 因此把每个分片的类型/文本/MIME/URL（或 base64 的长度与前 32 字节）
+		// 摘要进指纹：同一消息重复计算必须一致（去重依赖确定性），不同内容必须不同。
+		sig = "multi:" + strconvI(len(msg.AssistantGenMultiContent)) +
+			"|" + multiContentDigest(msg.AssistantGenMultiContent)
 	}
 	return sig
+}
+
+// multiContentDigest 对多模态分片算一个稳定的短摘要（16 位十六进制）。
+//
+// base64 只取长度 + 前 32 字节：历史里可能堆着几十 MB 的图片，全量哈希既慢
+// 又没有额外收益——长度 + 头部足以区分不同图片。
+func multiContentDigest(parts []schema.MessageOutputPart) string {
+	h := sha256.New()
+	// 写长度前缀，避免 "ab"+"c" 与 "a"+"bc" 拼出同一个串导致碰撞。
+	field := func(s string) {
+		fmt.Fprintf(h, "%d:%s|", len(s), s)
+	}
+	ptr := func(p *string) {
+		if p == nil {
+			field("")
+			return
+		}
+		field(*p)
+	}
+	b64 := func(p *string) {
+		if p == nil || *p == "" {
+			field("")
+			return
+		}
+		s := *p
+		head := s
+		if len(head) > 32 {
+			head = head[:32]
+		}
+		// 长度单独写，保证"长内容同头部"也能区分。
+		field(strconvI(len(s)) + ":" + head)
+	}
+
+	for i := range parts {
+		p := &parts[i]
+		field(string(p.Type))
+		field(p.Text)
+		if p.Image != nil {
+			field(p.Image.MIMEType)
+			ptr(p.Image.URL)
+			b64(p.Image.Base64Data)
+		}
+		if p.Audio != nil {
+			field(p.Audio.MIMEType)
+			ptr(p.Audio.URL)
+			b64(p.Audio.Base64Data)
+		}
+		if p.Video != nil {
+			field(p.Video.MIMEType)
+			ptr(p.Video.URL)
+			b64(p.Video.Base64Data)
+		}
+		if p.Reasoning != nil {
+			field(p.Reasoning.Text)
+			field(p.Reasoning.Signature)
+		}
+	}
+
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return hex.EncodeToString(sum[:8])
 }
 
 // strconvI 是 strconv.Itoa 的零依赖替代,避免循环 import。

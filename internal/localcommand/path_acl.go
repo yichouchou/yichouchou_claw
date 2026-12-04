@@ -12,6 +12,7 @@ package localcommand
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -38,11 +39,58 @@ type PathACL struct {
 	ExecDenied []string `json:"exec_denied"`
 }
 
+// expandHome 把以 "~" 开头的路径展开为当前用户主目录。
+//
+// path_acl 的规则允许写成 ~/.ssh/id_rsa 这类简写，但匹配时必须落到绝对路径上：
+// filepath.Clean("~/.aws/credentials") 仍是相对路径，永远匹配不上
+// /root/.aws/credentials，配置里写的凭据保护规则因此形同虚设。
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		// 拿不到 HOME 就原样返回，至少不引入新的误判。
+		return p
+	}
+	if p == "~" {
+		return home
+	}
+	return filepath.Join(home, p[2:])
+}
+
+// expandHomeAll 对规则列表逐条展开 "~"。
+func expandHomeAll(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, p := range in {
+		out[i] = expandHome(p)
+	}
+	return out
+}
+
+// normalizePathACL 返回一份把 "~" 展开成绝对路径的副本。
+//
+// 在加载处统一做一次，这样 matchDenied 的前缀匹配和 deny_ask_allow.go 里
+// 对整条命令串做的 strings.Contains 兜底用的是同一份归一化后的规则。
+func normalizePathACL(acl *PathACL) *PathACL {
+	if acl == nil {
+		return nil
+	}
+	return &PathACL{
+		ReadDenied:  expandHomeAll(acl.ReadDenied),
+		WriteDenied: expandHomeAll(acl.WriteDenied),
+		ExecDenied:  append([]string(nil), acl.ExecDenied...),
+	}
+}
+
 // SetGlobalPathACL 设置全局路径 ACL。
 func SetGlobalPathACL(acl *PathACL) {
 	pathACLLock.Lock()
 	defer pathACLLock.Unlock()
-	globalPathACL = acl
+	globalPathACL = normalizePathACL(acl)
 }
 
 // loadPathACL 读取全局路径 ACL 的副本。
@@ -106,9 +154,11 @@ func (a *PathACL) IsExecDenied(cmdName string) bool {
 //  2. 前缀匹配：/etc/shadow 在 /etc 下 → /etc/shadow 命中 /etc 规则
 //  3. 子串匹配：/etc/shadow.bak 包含 /etc/shadow 字符串 → 命中 /etc/shadow 规则
 func matchDenied(target string, denied []string) string {
-	cleanTarget := filepath.Clean(target)
+	cleanTarget := filepath.Clean(expandHome(target))
 	for _, pattern := range denied {
-		cleanPattern := filepath.Clean(pattern)
+		// 这里再展开一次：PathACL 可能被直接构造（不经 SetGlobalPathACL），
+		// 例如测试或本地调用的 a.checkReadDenied。
+		cleanPattern := filepath.Clean(expandHome(pattern))
 		// 完全相等
 		if cleanTarget == cleanPattern {
 			return pattern

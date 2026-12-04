@@ -143,6 +143,15 @@ func RecentMemoryContext(cfg RecentMemoryConfig) string {
 	sb.WriteString("用于让你无需主动调 memory_search 就能感知到近期讨论。\n\n")
 
 	now := time.Now()
+	// kept 记录真正写进注入块的条数。
+	//
+	// 旧实现是"先写后判断、超限就 sb.Reset()"：恰好在上下文最吃紧、最需要
+	// 记忆的时候，把已经攒好的条目全部清空，只留一句"已省略"，注入块里
+	// 一条记忆内容都不剩。改为"先判断、超限就停"，保留已写入的部分。
+	//
+	// 注意 sb.Len() 是字节数，而 maxTokens 名字暗示 token —— 口径本身不准，
+	// 这次不改变它（换成真正的 token 计数需要 tokenizer，属于设计变更）。
+	kept := 0
 	for _, r := range filtered {
 		t, _ := time.Parse(time.RFC3339, r.Time)
 		ageStr := formatTimeAgo(now, t)
@@ -154,19 +163,19 @@ func RecentMemoryContext(cfg RecentMemoryConfig) string {
 		if r.File != "" {
 			line += fmt.Sprintf("  [file: %s]", r.File)
 		}
-		sb.WriteString(line)
-		sb.WriteString("\n")
+		line += "\n"
 
-		// token 上限保护
-		if sb.Len() > maxTokens {
-			sb.WriteString(fmt.Sprintf("... (还有 %d 条更早的,需要时用 memory_search 查询)\n",
-				len(filtered)-len(filtered)+len(filtered)))
-			// 简化: 只提示 "用 memory_search"
-			sb.Reset()
-			sb.WriteString("## Recent Memory（最近对话摘要，已自动注入）\n\n")
-			sb.WriteString(fmt.Sprintf("（%d 条最近记忆由于 token 限制被省略，需要时请用 memory_search 工具查询）\n", len(filtered)))
+		// token 上限保护：放不下就停手，保留已经写进去的条目。
+		if sb.Len()+len(line) > maxTokens {
 			break
 		}
+		sb.WriteString(line)
+		kept++
+	}
+
+	if kept < len(filtered) {
+		sb.WriteString(fmt.Sprintf("... (还有 %d 条更早的,需要时用 memory_search 查询)\n",
+			len(filtered)-kept))
 	}
 
 	sb.WriteString("\n指引:\n")
