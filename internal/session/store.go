@@ -118,7 +118,12 @@ func (s *Store) Append(sessionID string, msgs ...*schema.Message) {
 	// 异步持久化(2026-07-29 新增): Append 也需要落盘,
 	// 否则 PersistMiddleware 用 Append 后,Replace 那条路径不会被触发。
 	if s.PersistPath != "" {
-		go s.persistConvLocked(sessionID, conv)
+		// 持锁区内先做切片快照：persistConvLocked 不持锁就读 conv.Messages，
+		// 而后续持锁的 Append / Replace / trimLocked 还在改同一个切片 —— 竞争。
+		// goroutine 只读快照。（消息指针仍然共享，所以 shrinkMessagesForPersist
+		// 必须不写穿原消息，见 issue #11。）
+		snap := &Conversation{Messages: append([]*schema.Message(nil), conv.Messages...)}
+		go s.persistConvLocked(sessionID, snap)
 	}
 }
 
@@ -151,7 +156,9 @@ func (s *Store) Replace(sessionID string, msgs []*schema.Message) {
 	}
 	// 异步持久化（不阻塞 Replace 路径）
 	if s.PersistPath != "" {
-		go s.persistConvLocked(sessionID, conv)
+		// 同 Append：持锁区内先快照，避免 goroutine 无锁读正在被修改的切片。
+		snap := &Conversation{Messages: append([]*schema.Message(nil), conv.Messages...)}
+		go s.persistConvLocked(sessionID, snap)
 	}
 }
 
@@ -243,20 +250,25 @@ func shrinkMessagesForPersist(msgs []*schema.Message) []*schema.Message {
 	const maxMessageJSON = 8 * 1024 * 1024
 	out := make([]*schema.Message, 0, len(msgs))
 	for _, m := range msgs {
+		// copyM 是浅拷贝：UserInputMultiContent / AssistantGenMultiContent 的
+		// 切片与在线历史共享底层数组，Image/Audio/Video/File 更是 *struct 共享
+		// 同一个对象。所以必须先复制切片、再用 truncatedXxxPart 返回全新副本，
+		// 否则截断标记会写穿到在线历史里（下一轮发给 LLM 的图片变成
+		// "<truncated N bytes>"）—— 见 issue #11。
 		copyM := *m
 		// 修剪 UserInputMultiContent
 		if len(copyM.UserInputMultiContent) > 0 {
-			parts := copyM.UserInputMultiContent
-			for i := range parts {
-				truncateInputPartBase64(&parts[i], maxBase64Inline)
+			parts := make([]schema.MessageInputPart, len(copyM.UserInputMultiContent))
+			for i, p := range copyM.UserInputMultiContent {
+				parts[i] = truncatedInputPart(p, maxBase64Inline)
 			}
 			copyM.UserInputMultiContent = parts
 		}
 		// 修剪 AssistantGenMultiContent
 		if len(copyM.AssistantGenMultiContent) > 0 {
-			parts := copyM.AssistantGenMultiContent
-			for i := range parts {
-				truncateOutputPartBase64(&parts[i], maxBase64Inline)
+			parts := make([]schema.MessageOutputPart, len(copyM.AssistantGenMultiContent))
+			for i, p := range copyM.AssistantGenMultiContent {
+				parts[i] = truncatedOutputPart(p, maxBase64Inline)
 			}
 			copyM.AssistantGenMultiContent = parts
 		}
@@ -270,57 +282,72 @@ func shrinkMessagesForPersist(msgs []*schema.Message) []*schema.Message {
 	return out
 }
 
-// truncateInputPartBase64 把过大的 base64 数据替换为截断标记。
+// truncatedCommon 返回把过大 base64 / data URL 换成截断标记的**副本**。
 //
-// 字段类型都是 *string;传入指针,通过指针修改。
-func truncateInputPartBase64(p *schema.MessageInputPart, maxBytes int) {
-	truncateDataURL := func(url *string, b64 *string) {
-		if b64 != nil && *b64 != "" && len(*b64) > maxBytes {
-			marker := "<truncated " + itoa(len(*b64)) + " bytes>"
-			*b64 = marker
-			return
-		}
-		if url != nil && *url != "" && len(*url) > 32 && strings.HasPrefix(*url, "data:") && len(*url) > maxBytes {
-			marker := "data:;<truncated " + itoa(len(*url)) + " bytes>"
-			*url = marker
-		}
+// MessagePartCommon 的 URL / Base64Data 都是 *string：旧实现直接
+// `*b64 = marker`，写穿的是与在线历史共享的那个 string，于是持久化一次就把
+// 会话里正在用的图片改成了截断标记。这里连指针一起换新，绝不写穿原对象。
+func truncatedCommon(c schema.MessagePartCommon, maxBytes int) schema.MessagePartCommon {
+	out := c
+	if c.Base64Data != nil && *c.Base64Data != "" && len(*c.Base64Data) > maxBytes {
+		marker := "<truncated " + itoa(len(*c.Base64Data)) + " bytes>"
+		out.Base64Data = &marker
+		return out
 	}
-	if p.Image != nil {
-		truncateDataURL(p.Image.URL, p.Image.Base64Data)
+	if c.URL != nil && *c.URL != "" && len(*c.URL) > 32 &&
+		strings.HasPrefix(*c.URL, "data:") && len(*c.URL) > maxBytes {
+		marker := "data:;<truncated " + itoa(len(*c.URL)) + " bytes>"
+		out.URL = &marker
 	}
-	if p.Audio != nil {
-		truncateDataURL(p.Audio.URL, p.Audio.Base64Data)
-	}
-	if p.Video != nil {
-		truncateDataURL(p.Video.URL, p.Video.Base64Data)
-	}
-	if p.File != nil {
-		truncateDataURL(p.File.URL, p.File.Base64Data)
-	}
+	return out
 }
 
-// truncateOutputPartBase64 与 truncateInputPartBase64 同形,只处理 output 类型。
-func truncateOutputPartBase64(p *schema.MessageOutputPart, maxBytes int) {
-	truncateDataURL := func(url *string, b64 *string) {
-		if b64 != nil && *b64 != "" && len(*b64) > maxBytes {
-			marker := "<truncated " + itoa(len(*b64)) + " bytes>"
-			*b64 = marker
-			return
-		}
-		if url != nil && *url != "" && len(*url) > 32 && strings.HasPrefix(*url, "data:") && len(*url) > maxBytes {
-			marker := "data:;<truncated " + itoa(len(*url)) + " bytes>"
-			*url = marker
-		}
-	}
+// truncatedInputPart 返回 p 的截断副本，不修改 p 也不修改它指向的任何对象。
+func truncatedInputPart(p schema.MessageInputPart, maxBytes int) schema.MessageInputPart {
+	out := p
 	if p.Image != nil {
-		truncateDataURL(p.Image.URL, p.Image.Base64Data)
+		img := *p.Image
+		img.MessagePartCommon = truncatedCommon(p.Image.MessagePartCommon, maxBytes)
+		out.Image = &img
 	}
 	if p.Audio != nil {
-		truncateDataURL(p.Audio.URL, p.Audio.Base64Data)
+		a := *p.Audio
+		a.MessagePartCommon = truncatedCommon(p.Audio.MessagePartCommon, maxBytes)
+		out.Audio = &a
 	}
 	if p.Video != nil {
-		truncateDataURL(p.Video.URL, p.Video.Base64Data)
+		v := *p.Video
+		v.MessagePartCommon = truncatedCommon(p.Video.MessagePartCommon, maxBytes)
+		out.Video = &v
 	}
+	if p.File != nil {
+		f := *p.File
+		f.MessagePartCommon = truncatedCommon(p.File.MessagePartCommon, maxBytes)
+		out.File = &f
+	}
+	return out
+}
+
+// truncatedOutputPart 与 truncatedInputPart 同形,只处理 output 类型。
+// Reasoning 只有 string 字段（无指针），值拷贝即可。
+func truncatedOutputPart(p schema.MessageOutputPart, maxBytes int) schema.MessageOutputPart {
+	out := p
+	if p.Image != nil {
+		img := *p.Image
+		img.MessagePartCommon = truncatedCommon(p.Image.MessagePartCommon, maxBytes)
+		out.Image = &img
+	}
+	if p.Audio != nil {
+		a := *p.Audio
+		a.MessagePartCommon = truncatedCommon(p.Audio.MessagePartCommon, maxBytes)
+		out.Audio = &a
+	}
+	if p.Video != nil {
+		v := *p.Video
+		v.MessagePartCommon = truncatedCommon(p.Video.MessagePartCommon, maxBytes)
+		out.Video = &v
+	}
+	return out
 }
 
 // itoa 是 strconv.Itoa 的轻量替代,避免在这里 import strconv。

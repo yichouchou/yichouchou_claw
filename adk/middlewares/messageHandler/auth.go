@@ -83,11 +83,23 @@ var (
 		regexp.MustCompile(`auth\s*:?\s*bash`),
 	}
 	// WhitelistAuth 关键词：放宽白名单外的命令
+	//
+	// 通用放宽分支必须带显式作用域词（"白名单外"）。
+	//
+	// 旧写法是 `(?:可以|允许)?放行(?:白名单外|白名单外的)?` 和
+	// `(?:允许|授权)?执行(?:白名单外)?` —— 动词和作用域解耦，作用域词可选，
+	// 于是"请执行这个任务""放行"这类普通中文句子就能命中；命中后
+	// WhitelistCmd 留空，tool.go 里 `auth.WhitelistCmd == ""` 分支即视为
+	// "放行一切白名单外命令"，并且写进共享 session 持续 10 分钟。
+	//
+	// 收窄后：只认显式的"放行/执行 + 白名单外"，单命令授权仍走下面两条
+	// 带捕获组的规则（"授权执行 curl" → WhitelistCmd=curl）。
+	// 注意不要加"任意/所有"这类词 —— "请执行所有测试"会误命中。
 	whitelistAuthPatterns = []*regexp.Regexp{
 		// 通用白名单放宽（任意白名单外命令都可执行）
 		regexp.MustCompile(`授权(?:白名单|白名单放宽|whitelist|白名单外的命令)`),
-		regexp.MustCompile(`(?:可以|允许)?放行(?:白名单外|白名单外的)?`),
-		regexp.MustCompile(`(?:允许|授权)?执行(?:白名单外)?`),
+		regexp.MustCompile(`(?:可以|允许|授权)?放行\s*(?:白名单外|白名单外的)`),
+		regexp.MustCompile(`(?:允许|授权)?执行\s*(?:白名单外|白名单外的)`),
 		// 单命令白名单授权：识别 "授权运行 command" / "我授权 <command>"
 		regexp.MustCompile(`授权(?:运行|执行)\s+([a-zA-Z][a-zA-Z0-9_.+@-]*)`),
 		regexp.MustCompile(`(?:我|请)?授权\s+([a-zA-Z][a-zA-Z0-9_.+@-]+)\b`),

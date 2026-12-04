@@ -334,6 +334,35 @@ func IsDangerousWithAgent(ctx context.Context, agentName string, cmd string) (bo
 		return true, fmt.Sprintf("denylist 路径规则拒绝（任何授权都不能放行）: %s", path)
 	}
 
+	// 2.55) PathACL read_denied：application.yml 配的禁止读取路径。
+	//      此前这两段只存在于 IsDangerousWithAgentV2，而生产路径（Execute /
+	//      ast_safety）全部走本函数，所以 read_denied / exec_denied 在生产中
+	//      从未生效 —— application.yml 里配的 /etc/sudoers、~/.aws/credentials、
+	//      ~/.kube/config 形同虚设。这里与 V2 同语义补齐（整串包含匹配）。
+	//      规则里的 "~" 已由 SetGlobalPathACL 展开成绝对路径（见 issue #16）。
+	//      注意：包含匹配意味着 heredoc 正文或日志文本里偶然出现这些字面量
+	//      也会被拦 —— 与既有的 SensitivePaths 行为一致，属可接受的误报。
+	if acl := loadPathACL(); acl != nil {
+		for _, deniedPath := range acl.ReadDenied {
+			if deniedPath == "" {
+				continue
+			}
+			if strings.Contains(lowerCmd, strings.ToLower(deniedPath)) {
+				return true, fmt.Sprintf("PathACL 禁止读取: %s（任何授权都不能放行）", deniedPath)
+			}
+		}
+	}
+
+	// 2.56) PathACL exec_denied：命令本身就在 deny 列表里。
+	if acl := loadPathACL(); acl != nil {
+		if argv := strings.Fields(cmd); len(argv) > 0 {
+			cmdName := filepathBase(argv[0])
+			if acl.IsExecDenied(cmdName) {
+				return true, fmt.Sprintf("denybin 拒绝执行命令: %s（任何授权都不能放行）", cmdName)
+			}
+		}
+	}
+
 	// 2.6) 沙箱内禁止"自写脚本自执行"——防 LLM 写 /tmp/run.sh 再 bash /tmp/run.sh
 	//      绕过沙箱的 argv 解析层。这里的检测方式：把 cmd 按 strings.Fields 切
 	//      出 argv,检测是否存在"解释器 + /tmp 脚本"的模式。
@@ -378,7 +407,13 @@ func IsDangerousWithAgent(ctx context.Context, agentName string, cmd string) (bo
 	//    会用 cmdName (即 "cat") 检查白名单, 通过则放行, 不需要再次限制。
 	if !isCommandAllowed(agentName, cmd) {
 		cmdName := strings.Fields(cmd)[0]
-		// WhitelistAuth=true 且（未指定具体命令 OR 指定的就是这条命令）→ 放行
+		// WhitelistAuth=true 且（未指定具体命令 OR 指定的就是这条命令）→ 放行。
+		//
+		// 不变量：WhitelistAuth=true 且 WhitelistCmd=="" 只能由**显式带作用域**的
+		// 授权语句产生（"授权白名单" / "放行白名单外" / "auth: whitelist"）。
+		// auth.go 的 whitelistAuthPatterns 已收窄到必须带作用域词 —— 旧版里
+		// 裸"执行"/"放行"就能命中，普通中文句子即可拿到 10 分钟的全局放行。
+		// 新增宽松规则时务必保持这个不变量，否则这里就是全局绕过。
 		if auth.WhitelistAuth && (auth.WhitelistCmd == "" || auth.WhitelistCmd == cmdName) {
 			return false, ""
 		}
@@ -503,6 +538,28 @@ func splitByOperators(cmd string) []string {
 	var i int
 
 	for i < len(cmd) {
+		// 引号内的 | ; && || 都是字面量，不能切分。
+		//
+		// 旧实现逐字节扫描、无条件切分，与同文件的 hasShellLogic /
+		// splitByShellLogic（两者都会跳过引号区）对同一个字符串的判定不一致：
+		// `grep -E "a|b" file` 被误拆成 `grep -E "a` 和 `b" file` 两个 stage。
+		//
+		// 与 splitByShellLogic 的差别（刻意的）：
+		//   - splitByShellLogic 遇到未闭合引号会一路吃到字符串结尾；
+		//   - 这里只在**能找到配对引号**时才跳过整段，否则把引号当普通字符，
+		//     继续按操作符切分。原因是本函数的产物会逐 stage 交给
+		//     IsDangerousWithAgent 检查：未闭合引号若把 `;` 吞进去，
+		//     原本会被拆开检查的危险片段就合并进同一个 stage 而漏检
+		//     （`echo don't; rm -rf /` 就是这种形态）。宁可多拆，不可漏检。
+		if cmd[i] == '\'' || cmd[i] == '"' {
+			q := cmd[i]
+			if end := strings.IndexByte(cmd[i+1:], q); end >= 0 {
+				current.WriteString(cmd[i : i+1+end+1])
+				i += 1 + end + 1
+				continue
+			}
+			// 未闭合引号：按普通字符处理，落到下面的操作符判定。
+		}
 		// || (双竖线)
 		if i+1 < len(cmd) && cmd[i] == '|' && cmd[i+1] == '|' {
 			if current.Len() > 0 {
