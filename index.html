@@ -1,0 +1,1763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>yichouchou_claw</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/core.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/go.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/python.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/javascript.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/json.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/bash.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/xml.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/css.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/sql.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/yaml.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/languages/shell.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: #ffffff;
+            color: #1a1a1a;
+            height: 100vh;
+            display: flex;
+        }
+        /* 侧边栏 */
+        .sidebar {
+            width: 260px;
+            background: #f9f9f9;
+            border-right: 1px solid #e5e5e5;
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+        .sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid #e5e5e5;
+        }
+        .new-chat-btn {
+            width: 100%;
+            padding: 10px 16px;
+            background: #ffffff;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #374151;
+            transition: all 0.2s;
+        }
+        .new-chat-btn:hover {
+            background: #f3f4f6;
+        }
+        .chat-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+        .chat-list-item {
+            padding: 10px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #4b5563;
+            margin-bottom: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .chat-list-item:hover {
+            background: #f3f4f6;
+        }
+        .chat-list-item.active {
+            background: #e5e7eb;
+        }
+        /* 主区域 */
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .main-header {
+            padding: 12px 24px;
+            border-bottom: 1px solid #e5e5e5;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .model-name {
+            font-size: 16px;
+            font-weight: 500;
+            color: #1a1a1a;
+        }
+        /* 消息区 */
+        .chat-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0;
+        }
+        .message-wrapper {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px 24px;
+        }
+        .message {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .message.user {
+            flex-direction: row-reverse;
+        }
+        .avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        .avatar.user-avatar {
+            background: #2563eb;
+            color: white;
+        }
+        .avatar.assistant-avatar {
+            background: #d97706;
+            color: white;
+        }
+        .message-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .message-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+            font-size: 13px;
+            color: #6b7280;
+        }
+        .message.user .message-header {
+            justify-content: flex-end;
+        }
+        .agent-tag {
+            padding: 2px 6px;
+            background: #dbeafe;
+            color: #1d4ed8;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+        .message-content {
+            font-size: 15px;
+            line-height: 1.75;
+            color: #1f2937;
+            word-break: break-word;
+        }
+        .message-content > *:first-child { margin-top: 0; }
+        .message-content > *:last-child { margin-bottom: 0; }
+        .message-content p {
+            margin: 8px 0;
+        }
+        .message-content h1,
+        .message-content h2,
+        .message-content h3,
+        .message-content h4,
+        .message-content h5,
+        .message-content h6 {
+            margin: 18px 0 10px;
+            font-weight: 600;
+            line-height: 1.35;
+            color: #111827;
+        }
+        .message-content h1 { font-size: 1.55em; padding-bottom: 6px; border-bottom: 1px solid #e5e7eb; }
+        .message-content h2 { font-size: 1.35em; padding-bottom: 4px; border-bottom: 1px solid #f0f0f0; }
+        .message-content h3 { font-size: 1.18em; }
+        .message-content h4 { font-size: 1.05em; }
+        .message-content h5 { font-size: 0.98em; }
+        .message-content h6 { font-size: 0.92em; color: #4b5563; }
+        .message-content ul,
+        .message-content ol {
+            margin: 8px 0;
+            padding-left: 1.6em;
+        }
+        .message-content ul { list-style: disc; }
+        .message-content ol { list-style: decimal; }
+        .message-content li {
+            margin: 4px 0;
+        }
+        .message-content li > ul,
+        .message-content li > ol {
+            margin: 4px 0;
+        }
+        /* 任务列表 */
+        .message-content input[type="checkbox"] {
+            margin-right: 6px;
+            vertical-align: middle;
+        }
+        /* 引用 */
+        .message-content blockquote {
+            margin: 10px 0;
+            padding: 8px 14px;
+            border-left: 4px solid #d97706;
+            background: #fff7ed;
+            color: #4b5563;
+            border-radius: 4px;
+        }
+        .message-content blockquote p { margin: 4px 0; }
+        /* 行内代码 */
+        .message-content code {
+            background: #f3f4f6;
+            color: #b45309;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+            font-size: 0.9em;
+            word-break: break-word;
+        }
+        /* 代码块 */
+        .message-content pre {
+            background: #f6f8fa;
+            padding: 14px 16px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 10px 0;
+            font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+            font-size: 13px;
+            line-height: 1.55;
+            border: 1px solid #eaeef2;
+        }
+        .message-content pre code {
+            background: transparent;
+            color: inherit;
+            padding: 0;
+            font-size: inherit;
+            border-radius: 0;
+            white-space: pre;
+        }
+        /* 链接 */
+        .message-content a {
+            color: #d97706;
+            text-decoration: none;
+            border-bottom: 1px solid rgba(217, 119, 6, 0.35);
+        }
+        .message-content a:hover {
+            border-bottom-color: #d97706;
+        }
+        /* 表格 */
+        .message-content table {
+            border-collapse: collapse;
+            margin: 10px 0;
+            width: 100%;
+            font-size: 14px;
+            overflow: hidden;
+            border-radius: 6px;
+            border: 1px solid #e5e7eb;
+        }
+        .message-content th,
+        .message-content td {
+            border: 1px solid #e5e7eb;
+            padding: 8px 12px;
+            text-align: left;
+        }
+        .message-content th {
+            background: #f9fafb;
+            font-weight: 600;
+        }
+        .message-content tr:nth-child(even) td {
+            background: #fafafa;
+        }
+        /* 分隔线 */
+        .message-content hr {
+            border: none;
+            border-top: 1px solid #e5e7eb;
+            margin: 16px 0;
+        }
+        /* 加粗/斜体 */
+        .message-content strong { font-weight: 600; color: #111827; }
+        .message-content em { font-style: italic; }
+        /* 删除线 */
+        .message-content del { color: #9ca3af; }
+        /* 图片 */
+        .message-content img {
+            max-width: 100%;
+            border-radius: 6px;
+            margin: 6px 0;
+        }
+        /* 代码块语言标签 */
+        .code-block-wrapper {
+            position: relative;
+            margin: 10px 0;
+        }
+        .code-block-wrapper .code-lang {
+            position: absolute;
+            top: 6px;
+            right: 10px;
+            font-size: 11px;
+            color: #6b7280;
+            background: rgba(255, 255, 255, 0.85);
+            padding: 1px 6px;
+            border-radius: 3px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            text-transform: lowercase;
+            pointer-events: none;
+        }
+        /* 思考过程 */
+        .thinking-block {
+            margin: 12px 0;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            background: #fafafa;
+        }
+        .thinking-header {
+            padding: 10px 14px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #6b7280;
+            user-select: none;
+        }
+        .thinking-header:hover {
+            background: #f3f4f6;
+        }
+        .thinking-icon {
+            transition: transform 0.2s;
+        }
+        .thinking-block:not(.collapsed) .thinking-icon {
+            transform: rotate(90deg);
+        }
+        .thinking-block.collapsed .thinking-body {
+            display: none;
+        }
+        .thinking-body {
+            padding: 0 14px 12px 14px;
+            font-size: 13px;
+            color: #6b7280;
+            line-height: 1.6;
+        }
+        .thinking-body > *:first-child { margin-top: 0; }
+        .thinking-body > *:last-child { margin-bottom: 0; }
+        .thinking-body p { margin: 6px 0; }
+        .thinking-body h1,
+        .thinking-body h2,
+        .thinking-body h3,
+        .thinking-body h4,
+        .thinking-body h5,
+        .thinking-body h6 { margin: 12px 0 6px; font-weight: 600; color: #374151; }
+        .thinking-body h1 { font-size: 1.2em; }
+        .thinking-body h2 { font-size: 1.12em; }
+        .thinking-body h3 { font-size: 1.05em; }
+        .thinking-body h4 { font-size: 1em; }
+        .thinking-body ul,
+        .thinking-body ol { margin: 6px 0; padding-left: 1.6em; }
+        .thinking-body ul { list-style: disc; }
+        .thinking-body ol { list-style: decimal; }
+        .thinking-body li { margin: 2px 0; }
+        .thinking-body code {
+            background: #eef0f2;
+            color: #b45309;
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 0.9em;
+        }
+        .thinking-body pre {
+            background: #eef0f2;
+            padding: 10px 12px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin: 6px 0;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 12px;
+        }
+        .thinking-body pre code { background: transparent; padding: 0; }
+        .thinking-body blockquote {
+            margin: 6px 0;
+            padding: 6px 10px;
+            border-left: 3px solid #d1d5db;
+            color: #6b7280;
+        }
+        .thinking-body a { color: #d97706; text-decoration: underline; }
+        .thinking-body strong { font-weight: 600; }
+        .thinking-body table {
+            border-collapse: collapse;
+            margin: 6px 0;
+            font-size: 12px;
+            width: 100%;
+        }
+        .thinking-body th,
+        .thinking-body td {
+            border: 1px solid #e5e7eb;
+            padding: 4px 8px;
+            text-align: left;
+        }
+        .thinking-body th { background: #f3f4f6; }
+        .thinking-dot {
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            background: #9ca3af;
+            border-radius: 50%;
+            margin-right: 6px;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+        /* 工具调用 */
+        .tool-block {
+            margin: 8px 0;
+            border: 1px solid #fed7aa;
+            border-radius: 8px;
+            background: #fff7ed;
+        }
+        .tool-header {
+            padding: 8px 12px;
+            font-size: 13px;
+            color: #c2410c;
+            font-weight: 500;
+        }
+        .tool-body {
+            padding: 0 12px 10px 12px;
+            font-size: 13px;
+            color: #7c2d12;
+            font-family: 'Monaco', 'Menlo', monospace;
+        }
+        /* 转接提示 */
+        .transfer-block {
+            margin: 8px 0;
+            padding: 8px 12px;
+            border-left: 3px solid #d97706;
+            background: #fff7ed;
+            font-size: 13px;
+            color: #9a3412;
+            border-radius: 4px;
+        }
+        /* 多模态 part 渲染（2026-07-29 新增） */
+        .mm-part {
+            margin: 6px 0;
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            background: #f3f4f6;
+        }
+        .mm-part-image img {
+            max-width: 100%;
+            max-height: 360px;
+            border-radius: 6px;
+            display: block;
+            border: 1px solid #e5e7eb;
+        }
+        .mm-part-image .mm-caption {
+            margin-top: 4px;
+            font-size: 12px;
+            color: #6b7280;
+        }
+        .mm-part-file {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+        }
+        .mm-part-file a {
+            color: #1d4ed8;
+            text-decoration: none;
+            font-weight: 500;
+        }
+        .mm-part-file a:hover {
+            text-decoration: underline;
+        }
+        .mm-part-file .mm-meta {
+            color: #6b7280;
+            font-size: 12px;
+        }
+        .mm-part-audio audio {
+            width: 100%;
+            margin-top: 4px;
+        }
+        .mm-part-video video {
+            max-width: 100%;
+            max-height: 360px;
+            border-radius: 6px;
+        }
+        /* 用户上传的预览（在输入框上方） */
+        .user-preview {
+            display: flex;
+            gap: 8px;
+            padding: 8px 12px;
+            background: #f9fafb;
+            border-top: 1px solid #e5e5e5;
+            flex-wrap: wrap;
+        }
+        .user-preview .preview-item {
+            position: relative;
+            display: inline-block;
+        }
+        .user-preview img {
+            max-width: 100px;
+            max-height: 80px;
+            border-radius: 6px;
+            border: 1px solid #e5e7eb;
+        }
+        .user-preview .preview-remove {
+            position: absolute;
+            top: -6px;
+            right: -6px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ef4444;
+            color: white;
+            font-size: 12px;
+            line-height: 18px;
+            text-align: center;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        /* 用户消息里的附件缩略图 */
+        .user-attachments {
+            margin-top: 6px;
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+        .user-attach-thumb {
+            max-width: 100px;
+            max-height: 80px;
+            border-radius: 6px;
+            border: 1px solid #e5e7eb;
+        }
+        .user-attach-file {
+            display: inline-block;
+            padding: 4px 10px;
+            background: #f3f4f6;
+            color: #374151;
+            border-radius: 6px;
+            font-size: 12px;
+            text-decoration: none;
+        }
+
+        /* === 启动时产物面板 (2026-08-04 新增) === */
+        /* page reload 后从 /api/attachment/list 拉的图片产物, sticky 显示在聊天顶部 */
+        .startup-attachment-panel {
+            margin: 8px 16px;
+            padding: 12px;
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(245, 158, 11, 0.15);
+        }
+        .sap-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            font-weight: 600;
+            color: #78350f;
+            font-size: 14px;
+        }
+        .sap-close {
+            background: none;
+            border: none;
+            font-size: 20px;
+            cursor: pointer;
+            color: #78350f;
+            padding: 0 8px;
+            line-height: 1;
+        }
+        .sap-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 12px;
+        }
+        .sap-card {
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            overflow: hidden;
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+        .sap-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        .sap-card a img {
+            width: 100%;
+            height: 140px;
+            object-fit: cover;
+            display: block;
+            cursor: zoom-in;
+        }
+        .sap-meta {
+            padding: 8px 10px;
+        }
+        .sap-name {
+            font-weight: 600;
+            font-size: 13px;
+            color: #111827;
+            word-break: break-all;
+            margin-bottom: 4px;
+        }
+        .sap-info {
+            font-size: 11px;
+            color: #6b7280;
+            margin-bottom: 6px;
+        }
+        .sap-actions {
+            display: flex;
+            gap: 6px;
+        }
+        .sap-download {
+            flex: 1;
+            padding: 4px 8px;
+            background: #3b82f6;
+            color: white;
+            border-radius: 4px;
+            font-size: 12px;
+            text-decoration: none;
+            text-align: center;
+        }
+        .sap-download:hover { background: #2563eb; }
+        .sap-copy {
+            padding: 4px 8px;
+            background: #f3f4f6;
+            color: #374151;
+            border: 1px solid #d1d5db;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .sap-copy:hover { background: #e5e7eb; }
+
+        /* 附件下载链接 (attachment-download-link) 共用样式 */
+        .attachment-download-link {
+            display: inline-block;
+            padding: 2px 8px;
+            background: #3b82f6;
+            color: white;
+            border-radius: 4px;
+            font-size: 12px;
+            text-decoration: none;
+        }
+        .attachment-download-link:hover { background: #2563eb; }
+        .attachment-download-meta {
+            background: #6b7280;
+        }
+        .attachment-download-meta:hover { background: #4b5563; }
+
+        /* === 输入区 === */
+        .input-area {
+            padding: 16px 24px 24px 24px;
+            background: #ffffff;
+            border-top: 1px solid #e5e5e5;
+        }
+        .input-wrapper {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .input-box {
+            display: flex;
+            align-items: flex-end;
+            background: #ffffff;
+            border: 1px solid #d1d5db;
+            border-radius: 12px;
+            padding: 8px 12px;
+            transition: border-color 0.2s;
+        }
+        .input-box:focus-within {
+            border-color: #d97706;
+        }
+        .input-box textarea {
+            flex: 1;
+            border: none;
+            outline: none;
+            resize: none;
+            font-size: 15px;
+            line-height: 1.5;
+            font-family: inherit;
+            background: transparent;
+            max-height: 200px;
+            min-height: 24px;
+            padding: 6px 4px;
+        }
+        .input-box button {
+            background: #d97706;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            width: 32px;
+            height: 32px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+            flex-shrink: 0;
+        }
+        .input-box button:hover {
+            background: #b45309;
+        }
+        .input-box button:disabled {
+            background: #d1d5db;
+            cursor: not-allowed;
+        }
+        .input-hint {
+            font-size: 12px;
+            color: #9ca3af;
+            text-align: center;
+            margin-top: 8px;
+        }
+        /* 滚动条 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9ca3af;
+        }
+        .typing-cursor {
+            display: inline-block;
+            width: 8px;
+            height: 16px;
+            background: #d97706;
+            margin-left: 2px;
+            animation: blink 1s infinite;
+            vertical-align: middle;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <button class="new-chat-btn" onclick="newChat()">
+                <span>+</span>
+                <span>新建对话</span>
+            </button>
+        </div>
+        <div class="chat-list" id="chatList"></div>
+    </div>
+    <div class="main">
+        <div class="main-header">
+            <div class="model-name">yichouchou_claw</div>
+        </div>
+        <div class="chat-container" id="chatContainer">
+            <div class="message-wrapper" id="welcomeMessage">
+                <div class="message">
+                    <div class="avatar assistant-avatar">YC</div>
+                    <div class="message-body">
+                        <div class="message-header">
+                            <span>yichouchou_claw</span>
+                        </div>
+                        <div class="message-content">你好！我是 yichouchou_claw，可以帮你查询天气、进行闲聊。请问有什么可以帮到你的？</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="input-area">
+            <div id="userPreview" class="user-preview" style="display: none;"></div>
+            <div class="input-wrapper">
+                <div class="input-box">
+                    <textarea id="queryInput" rows="1" placeholder="发送消息给 yichouchou_claw... (可用 ⬆️ 上传图片/PDF/Office/文本)" onkeydown="handleKeyDown(event)" oninput="autoResize(this)"></textarea>
+                    <input type="file" id="fileInput" accept="image/*,.pdf,.txt,.md,.log,.html,.htm,.docx,.xlsx,.pptx" multiple style="display: none;" onchange="handleFileSelect(event)">
+                    <button id="uploadButton" onclick="document.getElementById('fileInput').click()" title="上传图片/PDF/Office/文本(支持多选)">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                            <path d="M8 2v12M2 8h12" stroke="#6b7280" stroke-width="2" stroke-linecap="round"/>
+                        </svg>
+                    </button>
+                    <button id="sendButton" onclick="sendMessage()">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                            <path d="M2 8L14 8M14 8L8 2M14 8L8 14" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="input-hint">按 Enter 发送，Shift + Enter 换行 ｜ 上传图片/文件后会作为多模态附件</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============== Markdown 渲染配置 ==============
+        if (typeof marked !== 'undefined') {
+            marked.setOptions({
+                gfm: true,
+                breaks: true,
+                pedantic: false,
+            });
+        }
+
+        // 流式渲染节流：避免每个 token 都解析 markdown。
+        function renderMarkdownInto(el, mdText, opts = {}) {
+            if (!el) return;
+            const { useHighlight = true } = opts;
+            let html = mdText;
+            try {
+                if (typeof marked !== 'undefined') {
+                    html = marked.parse(mdText);
+                } else {
+                    // 没有 marked 时退化为按行转义
+                    html = '<p>' + escapeHtml(mdText) + '</p>';
+                }
+            } catch (e) {
+                html = '<p>' + escapeHtml(mdText) + '</p>';
+            }
+            // DOMPurify 净化，保留常见 markdown 标签
+            try {
+                if (typeof DOMPurify !== 'undefined') {
+                    html = DOMPurify.sanitize(html, {
+                        ADD_ATTR: ['target', 'rel'],
+                        ADD_TAGS: ['input'],
+                    });
+                }
+            } catch (e) { /* 忽略 */ }
+            el.innerHTML = html;
+            // 处理任务列表：marked 默认会把 [ ] / [x] 渲染成 input checkbox
+            el.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                cb.disabled = true;
+                cb.addEventListener('click', e => e.preventDefault());
+            });
+            // 链接在新窗口打开
+            el.querySelectorAll('a').forEach(a => {
+                a.setAttribute('target', '_blank');
+                a.setAttribute('rel', 'noopener noreferrer');
+            });
+            // 代码高亮：对每个未高亮的 <pre><code> 执行一次
+            if (useHighlight && typeof hljs !== 'undefined') {
+                el.querySelectorAll('pre > code').forEach(block => {
+                    if (block.dataset.highlighted === 'yes') return;
+                    let lang = '';
+                    const m = (block.className || '').match(/language-(\S+)/);
+                    if (m) lang = m[1];
+                    try {
+                        if (lang && hljs.getLanguage(lang)) {
+                            const html2 = hljs.highlight(block.textContent, { language: lang, ignoreIllegals: true }).value;
+                            block.innerHTML = html2;
+                            block.classList.add('hljs');
+                        } else {
+                            hljs.highlightElement(block);
+                        }
+                    } catch (e) { /* 忽略 */ }
+                    // 添加语言标签
+                    if (lang && !block.parentElement.parentElement.querySelector('.code-lang')) {
+                        const wrap = block.parentElement.parentElement;
+                        if (wrap.classList.contains('code-block-wrapper')) {
+                            const tag = document.createElement('span');
+                            tag.className = 'code-lang';
+                            tag.textContent = lang;
+                            wrap.appendChild(tag);
+                        } else {
+                            // 兼容 marked 默认渲染（未包 wrapper）：包一层
+                            const pre = block.parentElement;
+                            if (pre && pre.tagName === 'PRE') {
+                                const wrap = document.createElement('div');
+                                wrap.className = 'code-block-wrapper';
+                                pre.parentElement.insertBefore(wrap, pre);
+                                wrap.appendChild(pre);
+                                const tag = document.createElement('span');
+                                tag.className = 'code-lang';
+                                tag.textContent = lang;
+                                wrap.appendChild(tag);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        const chatContainer = document.getElementById('chatContainer');
+        const queryInput = document.getElementById('queryInput');
+        const sendButton = document.getElementById('sendButton');
+        const chatList = document.getElementById('chatList');
+        const welcomeMessage = document.getElementById('welcomeMessage');
+
+        let isStreaming = false;
+        let currentAssistantMsg = null;
+        let currentContentEl = null;
+        let currentAgentTag = null;
+        let currentThinkingBlock = null;
+        let currentThinkingBody = null;
+        // markdown 原始 buffer 与节流定时器
+        let contentMdBuffer = '';
+        let thinkingMdBuffer = '';
+        let renderTimer = null;
+        // 当前对话的 session_id，存于 localStorage 实现跨页面刷新保持上下文。
+        let sessionId = localStorage.getItem('eino_session_id') || '';
+        // === 多模态附件状态 (2026-07-29 新增) ===
+        // 等待上传到服务端后的 URL 列表。
+        let pendingImages = [];   // 图片 URL
+        let pendingFiles = [];    // 通用文件 URL
+        // 待本地预览的 File 对象（发完后清空）。
+        let pendingLocalFiles = [];
+
+        function autoResize(textarea) {
+            textarea.style.height = 'auto';
+            textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
+        }
+
+        // === 多模态：处理文件选择 ===
+        async function handleFileSelect(event) {
+            const files = Array.from(event.target.files || []);
+            if (files.length === 0) return;
+            for (const f of files) {
+                pendingLocalFiles.push(f);
+            }
+            renderUserPreview();
+            // 顺序上传（避免并发抢带宽/抢顺序）。每个文件上传成功后挂到 _uploadedUrl,
+            // 让 removePending 能精确定位。
+            for (const f of files) {
+                try {
+                    const url = await uploadFileToServer(f);
+                    f._uploadedUrl = url;
+                    if (f.type.startsWith('image/')) {
+                        pendingImages.push(url);
+                    } else {
+                        pendingFiles.push(url);
+                    }
+                } catch (e) {
+                    console.error('upload failed', f.name, e);
+                    appendToContent(`\n\n[上传失败: ${f.name}: ${e.message}]`);
+                    // 上传失败的文件留在 pendingLocalFiles(用户可见),但 pendingImages/Files 不增加
+                }
+            }
+            renderUserPreview(); // 重新渲染以便 _uploadedUrl 标记生效(目前没用,但保持一致性)
+        }
+
+        // === 多模态：上传文件到服务端 ===
+        // 默认走 POST /upload,服务端负责把文件存到 workdir/uploads/,返回 URL。
+        // 失败 fallback: 用 data: URL(小文件) 或 base64。
+        async function uploadFileToServer(file) {
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const res = await fetch('/upload', { method: 'POST', body: fd });
+                if (!res.ok) throw new Error('upload http ' + res.status);
+                const j = await res.json();
+                if (j.url) return j.url;
+                throw new Error('no url in response');
+            } catch (e) {
+                console.warn('[upload] fallback to data URL for', file.name, e);
+                // fallback: 内联 base64(只对小文件)
+                if (file.size > 2 * 1024 * 1024) {
+                    throw new Error('upload failed and file too large for inline: ' + e.message);
+                }
+                return await new Promise((resolve, reject) => {
+                    const r = new FileReader();
+                    r.onload = () => resolve(r.result);
+                    r.onerror = () => reject(r.error);
+                    r.readAsDataURL(file);
+                });
+            }
+        }
+
+        // === 多模态：渲染输入区上方的预览 ===
+        function renderUserPreview() {
+            const el = document.getElementById('userPreview');
+            if (pendingLocalFiles.length === 0) {
+                el.style.display = 'none';
+                el.innerHTML = '';
+                return;
+            }
+            el.style.display = 'flex';
+            el.innerHTML = '';
+            pendingLocalFiles.forEach((f, idx) => {
+                const item = document.createElement('div');
+                item.className = 'preview-item';
+                if (f.type.startsWith('image/')) {
+                    const img = document.createElement('img');
+                    img.src = URL.createObjectURL(f);
+                    item.appendChild(img);
+                } else {
+                    const box = document.createElement('div');
+                    box.style.cssText = 'padding:4px 10px;background:#e5e7eb;border-radius:6px;font-size:12px;';
+                    box.textContent = '📎 ' + f.name;
+                    item.appendChild(box);
+                }
+                const rm = document.createElement('div');
+                rm.className = 'preview-remove';
+                rm.textContent = '×';
+                rm.title = '移除';
+                rm.onclick = () => removePending(idx);
+                item.appendChild(rm);
+                el.appendChild(item);
+            });
+        }
+
+        // === 多模态：移除某个待发送附件 ===
+        function removePending(idx) {
+            const removed = pendingLocalFiles[idx];
+            if (!removed) return;
+            pendingLocalFiles.splice(idx, 1);
+            // 通过 _uploadedUrl 精确从 pendingImages/Files 移除
+            if (removed._uploadedUrl) {
+                pendingImages = pendingImages.filter(u => u !== removed._uploadedUrl);
+                pendingFiles = pendingFiles.filter(u => u !== removed._uploadedUrl);
+            }
+            renderUserPreview();
+        }
+
+        // === 多模态：渲染一条 SSE multi_content part 到 message-body ===
+        function appendMultiPart(part) {
+            if (!currentAssistantMsg || !part || !part.type) return;
+            const body = currentAssistantMsg.querySelector('.message-body');
+            if (!body) return;
+            const div = document.createElement('div');
+            div.className = 'mm-part mm-part-' + part.type;
+            // 把 base64 + mime 拼成 data: URL(如果 part 只给了 base64)
+            const dataUrl = part.url
+                || (part.base64 && part.mime
+                    ? `data:${part.mime};base64,${part.base64}`
+                    : null);
+            switch (part.type) {
+                case 'image_url':
+                case 'ChatMessagePartTypeImageURL':
+                    if (dataUrl) {
+                        const img = document.createElement('img');
+                        img.src = dataUrl;
+                        img.alt = part.name || 'image';
+                        img.loading = 'lazy';
+                        div.appendChild(img);
+                        if (part.mime) {
+                            const cap = document.createElement('div');
+                            cap.className = 'mm-caption';
+                            cap.textContent = '🖼️ ' + part.mime;
+                            div.appendChild(cap);
+                        }
+                    }
+                    break;
+                case 'file_url':
+                case 'ChatMessagePartTypeFileURL':
+                    if (dataUrl) {
+                        // === 2026-08-03 Codex CLI 模式: 同源 /api/attachment/... 且 mime 是 image/* → 走 <img> ===
+                        // 因为后端用 Content-Disposition: inline 渲染, 浏览器直接显示图;
+                        // 不要再走 file_url 跳转或下载。
+                        const isSameOriginAttach = dataUrl.startsWith('/api/attachment/');
+                        const isImageMime = part.mime && part.mime.startsWith('image/');
+                        if (isSameOriginAttach && isImageMime) {
+                            const img = document.createElement('img');
+                            img.src = dataUrl;
+                            img.alt = part.name || 'image';
+                            img.loading = 'lazy';
+                            div.appendChild(img);
+                            if (part.mime) {
+                                const cap = document.createElement('div');
+                                cap.className = 'mm-caption';
+                                cap.textContent = '🖼️ ' + part.mime;
+                                div.appendChild(cap);
+                            }
+                            break;
+                        }
+                        // 兜底: 老的 data: URL 或外链 URL 走 <a>
+                        const a = document.createElement('a');
+                        a.href = dataUrl;
+                        // data: URL 强制触发下载而不是跳转
+                        if (dataUrl.startsWith('data:')) {
+                            a.download = part.name || 'attachment';
+                        } else {
+                            a.target = '_blank';
+                            a.rel = 'noopener';
+                        }
+                        a.textContent = '📎 ' + (part.name || '附件');
+                        div.appendChild(a);
+                        if (part.mime) {
+                            const meta = document.createElement('span');
+                            meta.className = 'mm-meta';
+                            meta.textContent = ' (' + part.mime + ')';
+                            div.appendChild(meta);
+                        }
+                    }
+                    break;
+                case 'audio_url':
+                case 'ChatMessagePartTypeAudioURL':
+                    if (dataUrl) {
+                        const audio = document.createElement('audio');
+                        audio.src = dataUrl;
+                        audio.controls = true;
+                        div.appendChild(audio);
+                    }
+                    break;
+                case 'video_url':
+                case 'ChatMessagePartTypeVideoURL':
+                    if (dataUrl) {
+                        const video = document.createElement('video');
+                        video.src = dataUrl;
+                        video.controls = true;
+                        div.appendChild(video);
+                    }
+                    break;
+                default:
+                    // 未知类型,只显示 type 信息
+                    div.textContent = '[' + part.type + ']';
+            }
+            body.appendChild(div);
+            scrollToBottom();
+        }
+
+        // === 2026-08-03 IPC 通道: 渲染 attachment event ===
+        // 这是新型 SSE event: data.attachment = {type, url, mime_type, size, name, ...}
+        // LLM 上下文**完全不接触** URL,前端直接从 IPC 通道拿 URL 渲染。
+        //
+        // 渲染逻辑:
+        //   - image/* → <img src=URL>
+        //   - audio/* → <audio controls src=URL>
+        //   - video/* → <video controls src=URL>
+        //   - file/* (download) → <a href=URL> 下载链接
+        // === 2026-08-04: standalone attachment 容器 ===
+        //
+        // 用途: 当 attachment event 在 message event 之前到达时 (例如 LocalCommandAgent
+        //       `ls` 返回带 attachment, 或者 LLM 文本路径被 backfill 推送), 不再 silently
+        //       drop; 而是建一个"产物卡片", 用户立刻能看到图 + 下载按钮。
+        //
+        // 视觉: 类似 assistant message, 但:
+        //   - header 写 "📎 工具产物" + 文件名
+        //   - body 只有附件渲染 (无文本流, 无 thinking)
+        //   - 后续 assistant message event 会另起一个常规 message 容器
+        function ensureStandaloneAttachmentContainer(ev) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'message-wrapper standalone-attachment';
+            wrapper.innerHTML = `
+                <div class="message">
+                    <div class="avatar assistant-avatar">YC</div>
+                    <div class="message-body">
+                        <div class="message-header">
+                            <span>yichouchou_claw</span>
+                            <span class="agent-tag">产物附件</span>
+                        </div>
+                        <div class="message-content"></div>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(wrapper);
+            currentAssistantMsg = wrapper;
+            currentContentEl = wrapper.querySelector('.message-content');
+            currentAgentTag = wrapper.querySelector('.agent-tag');
+            scrollToBottom();
+
+            // 把当前 ev 渲染到这个新建容器里
+            const body = wrapper.querySelector('.message-body');
+            const contentEl = wrapper.querySelector('.message-content');
+            const div = document.createElement('div');
+            div.className = 'mm-part mm-ipc-attachment mm-attachment-' + ev.type;
+            buildAttachmentInner(div, ev);
+            contentEl.appendChild(div);
+            scrollToBottom();
+        }
+
+        // === 2026-08-04: 把 attachment 内层元素构造抽出来, 共用 ===
+        function buildAttachmentInner(div, ev) {
+            const url = ev.url;
+            switch (ev.type) {
+                case 'image':
+                    {
+                        const img = document.createElement('img');
+                        img.src = url;
+                        img.alt = ev.name || 'image';
+                        img.loading = 'lazy';
+                        img.style.maxWidth = '100%';
+                        img.style.cursor = 'zoom-in';
+                        img.onclick = () => window.open(url, '_blank');
+                        div.appendChild(img);
+                    }
+                    break;
+                case 'audio':
+                    {
+                        const audio = document.createElement('audio');
+                        audio.src = url;
+                        audio.controls = true;
+                        div.appendChild(audio);
+                    }
+                    break;
+                case 'video':
+                    {
+                        const video = document.createElement('video');
+                        video.src = url;
+                        video.controls = true;
+                        div.appendChild(video);
+                    }
+                    break;
+                case 'file':
+                default:
+                    {
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = ev.name || 'attachment';
+                        a.target = '_blank';
+                        a.textContent = '⬇ 下载 ' + (ev.name || '附件');
+                        a.className = 'attachment-download-link';
+                        div.appendChild(a);
+                    }
+                    break;
+            }
+            // 任何类型都附加 "下载" 链接 (image 也行, 右键另存 vs 直接给按钮)
+            if (ev.type === 'image' || ev.type === 'audio' || ev.type === 'video') {
+                const dl = document.createElement('a');
+                dl.href = url;
+                dl.download = ev.name || 'attachment';
+                dl.textContent = '⬇ ' + (ev.name || '下载');
+                dl.className = 'attachment-download-link attachment-download-meta';
+                dl.style.marginLeft = '8px';
+                div.appendChild(dl);
+            }
+            // mime + size caption
+            if (ev.mime_type) {
+                const cap = document.createElement('div');
+                cap.className = 'mm-caption';
+                cap.textContent = (ev.type === 'image' ? '🖼 ' : ev.type === 'audio' ? '🔊 ' : ev.type === 'video' ? '🎬 ' : '📎 ')
+                    + ev.mime_type + (ev.size ? ' (' + formatSize(ev.size) + ')' : '');
+                div.appendChild(cap);
+            }
+        }
+
+        function renderAttachmentEvent(ev) {
+            if (!ev || !ev.url) return;
+
+            // === 2026-08-04: 不再 silently drop ===
+            //
+            // 场景: LocalCommandAgent 调完 `ls` / `cat` 等只读命令, **或者** LLM
+            //       输出文字直接引用了历史产物路径 (backfillArtifactAttachments 推送)
+            //       → attachment event 可能比第一个 assistant message event 先到。
+            //       之前 if (!currentAssistantMsg) return 直接丢了 — 用户看到的就是
+            //       "对话内容正常, 但图没渲染"。
+            //
+            // 修复: 没 currentAssistantMsg 时, 主动建一个 "产物容器" (类似 assistant message,
+            //       但只显示附件 + 一个简短说明)。后续 assistant message event 来时正常
+            //       再开新的 — 不会冲突, 两个 DOM 节点并列。
+            if (!currentAssistantMsg) {
+                ensureStandaloneAttachmentContainer(ev);
+                return;
+            }
+            const body = currentAssistantMsg.querySelector('.message-body');
+            if (!body) {
+                ensureStandaloneAttachmentContainer(ev);
+                return;
+            }
+            const div = document.createElement('div');
+            div.className = 'mm-part mm-ipc-attachment mm-attachment-' + ev.type;
+
+            // URL 优先用相对 URL (前端同源 fetch),absolute_url 备用
+            // 通常 relative URL 就行 → 浏览器 fetch /api/attachment/<token>/... → 后端 serve 文件
+            const url = ev.url;
+
+            // === 2026-08-04: 共用 buildAttachmentInner, 把 attachment 内层元素构造抽出 ===
+            buildAttachmentInner(div, ev);
+            body.appendChild(div);
+            scrollToBottom();
+        }
+
+        // 格式化字节大小 (2026-08-03 新增)
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+        }
+
+        function handleKeyDown(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        }
+
+        function newChat() {
+            if (isStreaming) return;
+            chatContainer.innerHTML = '';
+            chatContainer.appendChild(welcomeMessage);
+            welcomeMessage.style.display = '';
+            // 新开一个会话：清掉旧的 session_id，下次请求让服务端再分配。
+            sessionId = '';
+            localStorage.removeItem('eino_session_id');
+            // 加载已有的产物面板 (page reload 兜底, 不依赖 SSE push)
+            loadStartupAttachmentPanel();
+        }
+
+        // === 2026-08-04: 启动时拉取已有产物 (page reload 兜底) ===
+        //
+        // 触发场景: page reload / 浏览器清缓存 / SSE push 没收到。
+        //   此时历史产物在 attachment.Store 里, 但前端 chatContainer 是空的。
+        //   主动 GET /api/attachment/list → 拿到 token URL 列表 → 渲染到
+        //   "产物面板" sticky 区域(始终在聊天底部)。
+        //
+        // 关键: 这个面板独立于 message 流, 即便 SSE message 全部失败,
+        //       用户也能立刻看到图 + 下载按钮。
+        function loadStartupAttachmentPanel() {
+            fetch('/api/attachment/list')
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                    if (!data || !Array.isArray(data.attachments)) return;
+                    // 只显示图片类
+                    const images = data.attachments.filter(a => (a.mime || '').startsWith('image/'));
+                    if (images.length === 0) return;
+                    renderStartupPanel(images);
+                })
+                .catch(err => console.warn('[startup panel] fetch failed:', err));
+        }
+
+        function renderStartupPanel(attachments) {
+            // 避免重复
+            const existing = document.getElementById('startup-attachment-panel');
+            if (existing) existing.remove();
+
+            const panel = document.createElement('div');
+            panel.id = 'startup-attachment-panel';
+            panel.className = 'startup-attachment-panel';
+            panel.innerHTML = `
+                <div class="sap-header">
+                    <span>📎 已注册的产物 (${attachments.length})</span>
+                    <button class="sap-close" onclick="document.getElementById('startup-attachment-panel').remove()">×</button>
+                </div>
+                <div class="sap-grid"></div>
+            `;
+            const grid = panel.querySelector('.sap-grid');
+            attachments.forEach(att => {
+                const card = document.createElement('div');
+                card.className = 'sap-card';
+                const sizeStr = att.size ? formatSize(att.size) : '';
+                card.innerHTML = `
+                    <a href="${att.url}" target="_blank" title="点击查看大图 / 下载">
+                        <img src="${att.url}" alt="${att.name || 'image'}" loading="lazy" />
+                    </a>
+                    <div class="sap-meta">
+                        <div class="sap-name">${att.name || ''}</div>
+                        <div class="sap-info">${att.mime || ''} ${sizeStr}</div>
+                        <div class="sap-actions">
+                            <a href="${att.url}" download="${att.name || 'attachment'}" class="sap-download">⬇ 下载</a>
+                            <button class="sap-copy" onclick="navigator.clipboard.writeText('${att.url}').then(()=>this.textContent='✓ 已复制').catch(()=>{})">复制 URL</button>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+            // 插到 chatContainer 顶部之前
+            chatContainer.insertBefore(panel, chatContainer.firstChild);
+            scrollToBottom();
+        }
+
+        // page load 时主动拉一次 (在脚本末尾初始化)
+        loadStartupAttachmentPanel();
+
+        function rememberSession(id) {
+            if (!id) return;
+            sessionId = id;
+            try {
+                localStorage.setItem('eino_session_id', id);
+            } catch (e) {
+                // localStorage 在隐私模式下可能写不进去，忽略即可。
+            }
+        }
+
+        function addUserMessage(content, attachments) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'message-wrapper';
+            const attachmentsHtml = buildUserAttachmentsHtml(attachments);
+            wrapper.innerHTML = `
+                <div class="message user">
+                    <div class="avatar user-avatar">U</div>
+                    <div class="message-body">
+                        <div class="message-header">
+                            <span>你</span>
+                        </div>
+                        <div class="message-content">${escapeHtml(content)}</div>
+                        ${attachmentsHtml}
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        // === 多模态：构造用户消息里的附件展示 HTML ===
+        function buildUserAttachmentsHtml(attachments) {
+            if (!attachments) return '';
+            const imgs = (attachments.images || []);
+            const files = (attachments.files || []);
+            if (imgs.length === 0 && files.length === 0) return '';
+            const imgHtml = imgs.map(u =>
+                `<img class="user-attach-thumb" src="${escapeHtml(u)}" loading="lazy" alt="image">`
+            ).join('');
+            const fileHtml = files.map(u => {
+                const name = u.split('/').pop() || u;
+                return `<a class="user-attach-file" href="${escapeHtml(u)}" target="_blank" rel="noopener">📎 ${escapeHtml(name)}</a>`;
+            }).join('');
+            return `<div class="user-attachments">${imgHtml}${fileHtml}</div>`;
+        }
+
+        function startAssistantMessage(agentName) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'message-wrapper';
+            wrapper.innerHTML = `
+                <div class="message">
+                    <div class="avatar assistant-avatar">YC</div>
+                    <div class="message-body">
+                        <div class="message-header">
+                            <span>yichouchou_claw</span>
+                            <span class="agent-tag"></span>
+                        </div>
+                        <div class="thinking-block collapsed" style="display:none">
+                            <div class="thinking-header" onclick="toggleThinking(this)">
+                                <span class="thinking-icon">▶</span>
+                                <span><span class="thinking-dot"></span>已深度思考</span>
+                            </div>
+                            <div class="thinking-body"></div>
+                        </div>
+                        <div class="message-content"></div>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(wrapper);
+            currentAssistantMsg = wrapper;
+            currentContentEl = wrapper.querySelector('.message-content');
+            currentAgentTag = wrapper.querySelector('.agent-tag');
+            currentThinkingBlock = wrapper.querySelector('.thinking-block');
+            currentThinkingBody = wrapper.querySelector('.thinking-body');
+
+            // 初始化 markdown buffer
+            contentMdBuffer = '';
+            thinkingMdBuffer = '';
+            if (renderTimer) {
+                clearTimeout(renderTimer);
+                renderTimer = null;
+            }
+
+            if (agentName) {
+                currentAgentTag.textContent = agentName;
+            }
+            scrollToBottom();
+        }
+
+        // 节流渲染：在流式输出期间，每隔 ~80ms 才真正渲染一次 markdown，
+        // 避免每个 token 都触发解析与高亮造成闪烁和卡顿。
+        function scheduleRender() {
+            if (renderTimer) return;
+            renderTimer = setTimeout(() => {
+                renderTimer = null;
+                // 流式期间渲染时不强制对每个代码块做高亮，结束时再补一次。
+                renderMarkdownInto(currentContentEl, contentMdBuffer, { useHighlight: true });
+                renderMarkdownInto(currentThinkingBody, thinkingMdBuffer, { useHighlight: true });
+                scrollToBottom();
+            }, 80);
+        }
+
+        function flushRender() {
+            if (renderTimer) {
+                clearTimeout(renderTimer);
+                renderTimer = null;
+            }
+            renderMarkdownInto(currentContentEl, contentMdBuffer, { useHighlight: true });
+            renderMarkdownInto(currentThinkingBody, thinkingMdBuffer, { useHighlight: true });
+            scrollToBottom();
+        }
+
+        function appendToContent(text) {
+            if (currentContentEl) {
+                contentMdBuffer += text;
+                scheduleRender();
+            }
+        }
+
+        function appendToThinking(text) {
+            if (currentThinkingBlock) {
+                currentThinkingBlock.style.display = 'block';
+                thinkingMdBuffer += text;
+                scheduleRender();
+            }
+        }
+
+        function addTransferNotice(agentName) {
+            if (currentAssistantMsg) {
+                const div = document.createElement('div');
+                div.className = 'transfer-block';
+                div.innerHTML = `🔄 任务转交给 <b>${escapeHtml(agentName)}</b> 处理`;
+                currentAssistantMsg.querySelector('.message-body').appendChild(div);
+                scrollToBottom();
+            }
+        }
+
+        function addToolCall(toolNames) {
+            if (currentAssistantMsg) {
+                const div = document.createElement('div');
+                div.className = 'tool-block';
+                div.innerHTML = `
+                    <div class="tool-header">🔧 工具调用</div>
+                    <div class="tool-body">${escapeHtml(toolNames)}</div>
+                `;
+                currentAssistantMsg.querySelector('.message-body').appendChild(div);
+                scrollToBottom();
+            }
+        }
+
+        function toggleThinking(header) {
+            const block = header.parentElement;
+            block.classList.toggle('collapsed');
+        }
+
+        function scrollToBottom() {
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        async function sendMessage() {
+            const query = queryInput.value.trim();
+            if (!query || isStreaming) return;
+
+            isStreaming = true;
+            sendButton.disabled = true;
+            queryInput.value = '';
+            queryInput.style.height = 'auto';
+
+            welcomeMessage.style.display = 'none';
+            // === 多模态：把待发送的附件缩略图也放进用户消息(可选) ===
+            addUserMessage(query, { images: pendingImages.slice(), files: pendingFiles.slice() });
+
+            startAssistantMessage('RouterAgent');
+
+            try {
+                // 如果有 session_id 则一并传给后端，让它在该会话上累积上下文。
+                // === 修复: sessionQuery 用 ? 起始(POST + body 模式,query string 在 URL) ===
+                const sessionQuery = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+                // === 多模态: 彻底改 POST + JSON body(2026-07-29 修复) ===
+                //
+                // 关键修复: 不要在 HTTP Header 里传 base64/data URL。
+                //   - Header 单行: base64 可能含换行被截断
+                //   - Header 字符限制: + / = 等字符可能被某些框架特殊处理
+                //   - Header 长度限制: base64 一般 > 8KB,可能超过 header 大小
+                //   - 单行长度受限
+                // 我们改成 POST + JSON body,把 image_data[](base64) + image_mime[]
+                // + image_url[] (http(s) 或相对路径) 单独字段传。后端在 /chat
+                // handler 里 BindAndValidate 读 body,完全不进 header。
+                //
+                const requestBody = {
+                    query: query,
+                    session_id: sessionId || undefined,
+                    // === 多模态字段 ===
+                    image_data: [],
+                    image_mime: [],
+                    image_url: [],   // http(s) URL(未来对接对象存储)
+                    file_data: [],
+                    file_mime: [],
+                    file_name: [],
+                    file_url: [],
+                };
+                pendingImages.forEach(u => {
+                    if (u.startsWith('data:')) {
+                        const m = u.match(/^data:([^;]+);base64,(.+)$/);
+                        if (m) {
+                            requestBody.image_data.push(m[2]);
+                            requestBody.image_mime.push(m[1]);
+                        } else {
+                            console.warn('malformed data URL skipped:', u.slice(0, 50));
+                        }
+                    } else if (u.startsWith('http://') || u.startsWith('https://')) {
+                        requestBody.image_url.push(u);
+                    } else {
+                        // 相对路径 /uploads/xxx → 后端从磁盘读 base64
+                        requestBody.image_url.push(u);
+                    }
+                });
+                pendingFiles.forEach(u => {
+                    if (u.startsWith('data:')) {
+                        const m = u.match(/^data:([^;]+);base64,(.+)$/);
+                        if (m) {
+                            requestBody.file_data.push(m[2]);
+                            requestBody.file_mime.push(m[1]);
+                            requestBody.file_name.push('attachment');
+                        } else {
+                            console.warn('malformed data URL skipped:', u.slice(0, 50));
+                        }
+                    } else if (u.startsWith('http://') || u.startsWith('https://')) {
+                        requestBody.file_url.push(u);
+                    } else {
+                        requestBody.file_url.push(u);
+                    }
+                });
+                // POST + JSON body
+                const response = await fetch(`/chat${sessionQuery}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestBody),
+                });
+
+                if (!response.ok) {
+                    appendToContent(`\n\n[请求失败: HTTP ${response.status}]`);
+                    return;
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+
+                    // SSE 事件以 \n\n 分隔
+                    let eventEnd;
+                    while ((eventEnd = buffer.indexOf('\n\n')) !== -1) {
+                        const eventBlock = buffer.substring(0, eventEnd);
+                        buffer = buffer.substring(eventEnd + 2);
+
+                        // 处理事件块中的每一行
+                        const lines = eventBlock.split('\n');
+                        let eventData = '';
+                        for (const line of lines) {
+                            if (line.startsWith('data:')) {
+                                eventData += line.substring(5).trim();
+                            } else if (line.startsWith('event:')) {
+                                // 忽略 event 字段
+                            } else if (line.startsWith('id:')) {
+                                // 忽略 id 字段
+                            }
+                        }
+
+                        if (eventData) {
+                            try {
+                                const data = JSON.parse(eventData);
+                                processEvent(data);
+                            } catch (e) {
+                                console.error('Parse error:', e, 'data:', eventData);
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                appendToContent(`\n\n[请求失败: ${error.message}]`);
+            } finally {
+                // 流结束：做最后一次完整渲染，确保所有代码块都已多模态高亮
+                flushRender();
+                isStreaming = false;
+                sendButton.disabled = false;
+                currentAssistantMsg = null;
+                currentContentEl = null;
+                currentThinkingBlock = null;
+                currentThinkingBody = null;
+                // === 多模态：清空本轮附件状态（2026-07-29 新增） ===
+                pendingImages = [];
+                pendingFiles = [];
+                pendingLocalFiles = [];
+                renderUserPreview();
+                queryInput.focus();
+            }
+        }
+
+        function processEvent(data) {
+            const agentName = data.agent_name || '';
+
+            switch (data.type) {
+                case 'session':
+                    // 服务端分配或回传的 session_id，用于后续多轮请求。
+                    rememberSession(data.content);
+                    break;
+
+                case 'message':
+                case 'stream_chunk':
+                    if (data.content) {
+                        // 区分思考过程和正常输出：通过 RunPath 或 content 标记
+                        appendToContent(data.content);
+                        if (currentAgentTag && agentName && !currentAgentTag.textContent) {
+                            currentAgentTag.textContent = agentName;
+                        }
+                    }
+                    // === 多模态 part 渲染（2026-07-29 新增） ===
+                    if (Array.isArray(data.multi_content) && data.multi_content.length > 0) {
+                        data.multi_content.forEach(p => appendMultiPart(p));
+                    }
+                    break;
+
+                case 'attachment':
+                    // === 2026-08-03 IPC 通道模式: 工具产物附件 URL 推前端 ===
+                    // LLM 上下文**完全不接触** ev,只产生 attachment event
+                    // 前端收到 attachment event 渲染 <img>/<video>/<audio>/<a>
+                    if (data.attachment) {
+                        // 如果还没有 assistant message 容器，先建一个
+                        if (!currentAssistantMsg) {
+                            startAssistantMessage(agentName || 'RouterAgent');
+                        }
+                        renderAttachmentEvent(data.attachment);
+                    }
+                    // 兼容 2026-08-03 之前的 SSE attachment event (multi_content 形式)
+                    else if (Array.isArray(data.multi_content) && data.multi_content.length > 0) {
+                        if (!currentAssistantMsg) {
+                            startAssistantMessage(agentName || 'RouterAgent');
+                        }
+                        data.multi_content.forEach(p => appendMultiPart(p));
+                    }
+                    break;
+
+                case 'tool_result':
+                case 'tool_result_chunk':
+                    if (data.content) {
+                        appendToThinking(`工具返回: ${data.content}\n`);
+                    }
+                    break;
+
+                case 'action':
+                    if (data.action_type === 'transfer' && data.content) {
+                        addTransferNotice(data.content);
+                    } else if (data.action_type === 'exit') {
+                        // 结束
+                    }
+                    break;
+
+                case 'tool_calls':
+                    if (data.tool_calls && data.tool_calls.length > 0) {
+                        const toolNames = data.tool_calls.map(tc => {
+                            const name = tc.Function?.Name || tc.function?.name || 'unknown';
+                            const args = tc.Function?.Arguments || tc.function?.arguments || '';
+                            return `${name}(${args})`;
+                        }).join('\n');
+                        addToolCall(toolNames);
+                        appendToThinking(`调用工具: ${toolNames}\n`);
+                    }
+                    break;
+
+                case 'error':
+                    appendToContent(`\n\n[错误: ${data.error}]`);
+                    break;
+
+                case 'end':
+                    // SSE 流结束
+                    console.log('SSE stream ended');
+                    break;
+
+                default:
+                    // 未知事件，如果有 content 也展示出来
+                    if (data.content) {
+                        appendToContent(data.content);
+                    }
+                    console.log('Unknown event type:', data.type, data);
+            }
+        }
+    </script>
+</body>
+</html>
